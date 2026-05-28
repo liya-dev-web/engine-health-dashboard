@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title> Engine Health Monitoring Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&family=Exo+2:wght@300;400;600&display=swap');
+
+  :root {
+    --bg:       #060c14;
+    --panel:    #0b1520;
+    --border:   #1a2f45;
+    --accent:   #00c8ff;
+    --green:    #00e676;
+    --yellow:   #ffd600;
+    --red:      #ff3d57;
+    --text:     #cde8ff;
+    --muted:    #4a6a88;
+    --font-hd:  'Rajdhani', sans-serif;
+    --font-mono:'Share Tech Mono', monospace;
+    --font-body:'Exo 2', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height: 100vh;
+    padding: 0;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,200,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,200,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .page { position: relative; z-index: 1; padding: 16px; max-width: 1400px; margin: 0 auto; }
+
+  /* ── TOP BAR ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 20px; margin-bottom: 16px;
+    background: linear-gradient(90deg, rgba(0,200,255,0.08), transparent);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-mark {
+    width: 36px; height: 36px;
+    border: 2px solid var(--accent);
+    display: grid; place-items: center;
+    font-family: var(--font-hd);
+    font-size: 14px; font-weight: 700;
+    color: var(--accent);
+    clip-path: polygon(10% 0%, 90% 0%, 100% 50%, 90% 100%, 10% 100%, 0% 50%);
+    background: rgba(0,200,255,0.06);
+  }
+  .logo-text { font-family: var(--font-hd); font-size: 20px; font-weight: 700; letter-spacing: 2px; }
+  .logo-sub  { font-size: 10px; color: var(--muted); letter-spacing: 3px; margin-top: 1px; }
+  header .status-bar { display: flex; gap: 24px; align-items: center; }
+  .stat-pill {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--font-mono); font-size: 11px;
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: rgba(0,0,0,0.4);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .dot.green { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 2s infinite; }
+  .dot.yellow{ background: var(--yellow); box-shadow: 0 0 6px var(--yellow); }
+  .dot.red   { background: var(--red); box-shadow: 0 0 6px var(--red); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  #live-clock { font-family: var(--font-mono); font-size: 13px; color: var(--accent); }
+
+  /* ── ENGINE SELECTOR ── */
+  .engine-row {
+    display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; align-items: center;
+  }
+  .engine-label { font-family: var(--font-hd); font-size: 12px; color: var(--muted); letter-spacing: 2px; margin-right: 4px; }
+  .eng-btn {
+    padding: 6px 18px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-hd);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .eng-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .eng-btn.active {
+    background: rgba(0,200,255,0.12);
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: 0 0 10px rgba(0,200,255,0.15);
+  }
+
+  /* ── KPI STRIP ── */
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .kpi-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 16px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.3s;
+  }
+  .kpi-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 3px; height: 100%;
+    background: var(--accent);
+  }
+  .kpi-card.warn::before  { background: var(--yellow); }
+  .kpi-card.crit::before  { background: var(--red); }
+  .kpi-label { font-family: var(--font-hd); font-size: 10px; letter-spacing: 2px; color: var(--muted); margin-bottom: 6px; }
+  .kpi-value { font-family: var(--font-mono); font-size: 26px; color: var(--text); }
+  .kpi-value.green  { color: var(--green); }
+  .kpi-value.yellow { color: var(--yellow); }
+  .kpi-value.red    { color: var(--red); }
+  .kpi-unit  { font-size: 11px; color: var(--muted); margin-left: 4px; }
+  .kpi-sub   { font-size: 10px; color: var(--muted); margin-top: 4px; font-family: var(--font-mono); }
+
+  /* ── MAIN GRID ── */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    grid-template-rows: auto auto;
+    gap: 12px;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(0,200,255,0.03);
+  }
+  .panel-title {
+    font-family: var(--font-hd);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    color: var(--accent);
+  }
+  .panel-tag {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+  }
+  .panel-body { padding: 14px 16px; }
+
+  .sensor-chart-wrap { height: 220px; position: relative; }
+  .anomaly-chart-wrap { height: 220px; position: relative; }
+
+  /* ── SENSOR TABS ── */
+  .sensor-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .stab {
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .stab:hover { border-color: var(--accent); color: var(--accent); }
+  .stab.active { background: rgba(0,200,255,0.1); border-color: var(--accent); color: var(--accent); }
+  .stab.anomaly-tab { border-color: var(--red); color: var(--red); }
+
+  /* ── HEALTH GAUGE ── */
+  .gauge-wrap {
+    display: flex; flex-direction: column; align-items: center;
+    padding: 20px 16px;
+  }
+  .gauge-canvas { width: 180px; height: 120px; position: relative; }
+  canvas#gaugeCanvas { width: 180px; height: 100px; }
+  .gauge-readout {
+    font-family: var(--font-mono);
+    font-size: 36px;
+    color: var(--green);
+    margin-top: 4px;
+    transition: color 0.5s;
+    text-align: center;
+  }
+  .gauge-label { font-family: var(--font-hd); font-size: 11px; letter-spacing: 2px; color: var(--muted); text-align: center; margin-top: 4px; }
+  .health-status {
+    margin-top: 12px;
+    padding: 6px 20px;
+    border-radius: 2px;
+    font-family: var(--font-hd);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-align: center;
+    transition: all 0.5s;
+  }
+
+  /* ── ALERT FEED ── */
+  .alert-feed { max-height: 220px; overflow-y: auto; }
+  .alert-feed::-webkit-scrollbar { width: 3px; }
+  .alert-feed::-webkit-scrollbar-thumb { background: var(--border); }
+  .alert-item {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(26,47,69,0.5);
+    font-size: 11px;
+    animation: slideIn 0.3s ease;
+  }
+  @keyframes slideIn { from { opacity:0; transform:translateX(-8px); } to { opacity:1; transform:none; } }
+  .alert-icon { flex-shrink: 0; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 2px; font-size: 9px; font-weight: 700; }
+  .alert-icon.warn { background: rgba(255,214,0,0.15); color: var(--yellow); }
+  .alert-icon.crit { background: rgba(255,61,87,0.15); color: var(--red); }
+  .alert-icon.info { background: rgba(0,200,255,0.10); color: var(--accent); }
+  .alert-time { font-family: var(--font-mono); font-size: 10px; color: var(--muted); flex-shrink: 0; }
+  .alert-msg  { color: var(--text); line-height: 1.4; }
+  .alert-sensor { color: var(--accent); font-family: var(--font-mono); }
+
+  /* ── ANOMALY SCORE BARS ── */
+  .sensor-scores { display: flex; flex-direction: column; gap: 8px; }
+  .score-row { display: flex; align-items: center; gap: 10px; }
+  .score-name { font-family: var(--font-mono); font-size: 10px; color: var(--muted); width: 60px; flex-shrink: 0; }
+  .score-bar-bg { flex: 1; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden; }
+  .score-bar-fill { height: 100%; border-radius: 3px; transition: width 0.8s ease, background 0.5s; }
+  .score-val { font-family: var(--font-mono); font-size: 10px; width: 36px; text-align: right; }
+
+  /* ── BOTTOM ROW ── */
+  .bottom-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .rul-display {
+    text-align: center;
+    padding: 20px;
+  }
+  .rul-big {
+    font-family: var(--font-mono);
+    font-size: 52px;
+    line-height: 1;
+    color: var(--green);
+    transition: color 0.5s;
+  }
+  .rul-sub { font-family: var(--font-hd); font-size: 11px; letter-spacing: 3px; color: var(--muted); margin-top: 6px; }
+
+  .ctrl-btn {
+    padding: 10px 20px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--font-hd);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+    margin-bottom: 8px;
+  }
+  .ctrl-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(0,200,255,0.05); }
+  .ctrl-btn.active { border-color: var(--red); color: var(--red); background: rgba(255,61,87,0.07); }
+  .ctrl-btn.primary { border-color: var(--green); color: var(--green); background: rgba(0,230,118,0.05); }
+
+  .footer-strip {
+    margin-top: 14px;
+    padding: 8px 16px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+    background: var(--panel);
+  }
+
+  @media (max-width: 900px) {
+    .kpi-strip { grid-template-columns: repeat(3,1fr); }
+    .main-grid { grid-template-columns: 1fr; }
+    .bottom-row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── HEADER ── -->
+  <header>
+    <div class="logo">
+      
+      <div>
+        <div class="logo-text">ENGINE HEALTH MONITORING SYSTEM</div>
+        
+      </div>
+    </div>
+    <div class="status-bar">
+      <div class="stat-pill"><div class="dot green"></div>TELEMETRY LIVE</div>
+      <div class="stat-pill"><div class="dot" id="anomalyDot" style="background:var(--green)"></div><span id="anomalyStatus">NOMINAL</span></div>
+      <div id="live-clock"></div>
+    </div>
+  </header>
+
+  <!-- ── ENGINE SELECTOR ── -->
+  <div class="engine-row">
+    <span class="engine-label">ENGINE UNIT</span>
+    <button class="eng-btn active" onclick="selectEngine(0,this)">ENG-01</button>
+    <button class="eng-btn" onclick="selectEngine(1,this)">ENG-02</button>
+    <button class="eng-btn" onclick="selectEngine(2,this)">ENG-03</button>
+    <button class="eng-btn" onclick="selectEngine(3,this)">ENG-04</button>
+    <button class="eng-btn" onclick="selectEngine(4,this)">ENG-05</button>
+  </div>
+
+  <!-- ── KPI STRIP ── -->
+  <div class="kpi-strip">
+    <div class="kpi-card" id="kpi0">
+      <div class="kpi-label">HEALTH SCORE</div>
+      <div><span class="kpi-value green" id="kpiHealth">87</span><span class="kpi-unit">/ 100</span></div>
+      <div class="kpi-sub" id="kpiHealthSub">↑ +2 from last cycle</div>
+    </div>
+    <div class="kpi-card" id="kpi1">
+      <div class="kpi-label">PRED. RUL</div>
+      <div><span class="kpi-value" id="kpiRul">94</span><span class="kpi-unit">cycles</span></div>
+      <div class="kpi-sub" id="kpiRulSub">≈ 282 flight hours</div>
+    </div>
+    <div class="kpi-card" id="kpi2">
+      <div class="kpi-label">CYCLE COUNT</div>
+      <div><span class="kpi-value" id="kpiCycle">1,247</span><span class="kpi-unit"></span></div>
+      <div class="kpi-sub">Since last overhaul</div>
+    </div>
+    <div class="kpi-card" id="kpi3">
+      <div class="kpi-label">EGT MARGIN</div>
+      <div><span class="kpi-value green" id="kpiEgt">42</span><span class="kpi-unit">°C</span></div>
+      <div class="kpi-sub" id="kpiEgtSub">Within limits</div>
+    </div>
+    <div class="kpi-card" id="kpi4">
+      <div class="kpi-label">ANOMALIES (24H)</div>
+      <div><span class="kpi-value" id="kpiAnomaly">3</span><span class="kpi-unit">events</span></div>
+      <div class="kpi-sub" id="kpiAnomalySub">Last: Sensor 09</div>
+    </div>
+  </div>
+
+  <!-- ── MAIN GRID ── -->
+  <div class="main-grid">
+
+    <!-- LEFT: Sensor time series -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">SENSOR TELEMETRY</span>
+        <span class="panel-tag" id="liveTag">● STREAMING</span>
+      </div>
+      <div class="panel-body">
+        <div class="sensor-tabs" id="sensorTabs"></div>
+        <div class="sensor-chart-wrap"><canvas id="sensorChart"></canvas></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Health gauge + Anomaly scores -->
+    <div class="panel" style="display:flex;flex-direction:column;">
+      <div class="panel-header">
+        <span class="panel-title">ENGINE HEALTH</span>
+        <span class="panel-tag">REAL-TIME</span>
+      </div>
+      <div class="gauge-wrap">
+        <canvas id="gaugeCanvas" width="180" height="100"></canvas>
+        <div class="gauge-readout" id="gaugeReadout">87</div>
+        <div class="gauge-label">HEALTH INDEX</div>
+        <div class="health-status" id="healthStatus" style="background:rgba(0,230,118,0.1);color:var(--green);border:1px solid var(--green)">● GOOD</div>
+      </div>
+      <div style="padding:0 16px 16px">
+        <div style="font-family:var(--font-hd);font-size:10px;letter-spacing:2px;color:var(--muted);margin-bottom:10px;">ANOMALY SCORES BY SENSOR</div>
+        <div class="sensor-scores" id="sensorScores"></div>
+      </div>
+    </div>
+
+    <!-- BOTTOM LEFT: Anomaly detection chart -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">ANOMALY DETECTION  <span style="font-size:10px;color:var(--muted)">(Z-Score / IQR)</span></span>
+        <span class="panel-tag" id="anomalyCount">0 DETECTED</span>
+      </div>
+      <div class="panel-body">
+        <div class="anomaly-chart-wrap"><canvas id="anomalyChart"></canvas></div>
+      </div>
+    </div>
+
+    <!-- BOTTOM RIGHT: Alert feed -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">ALERT FEED</span>
+        <span class="panel-tag" id="alertCount">0 ALERTS</span>
+      </div>
+      <div class="panel-body">
+        <div class="alert-feed" id="alertFeed">
+          <div style="color:var(--muted);font-size:11px;font-family:var(--font-mono);text-align:center;padding:20px 0;">Waiting for data…</div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /main-grid -->
+
+  <!-- ── BOTTOM ROW ── -->
+  <div class="bottom-row">
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">PRED. REMAINING LIFE</span></div>
+      <div class="rul-display">
+        <div class="rul-big" id="rulBig">94</div>
+        <div class="rul-sub">FLIGHT CYCLES REMAINING</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">CONTROLS</span></div>
+      <div class="panel-body" style="padding-top:16px;">
+        <button class="ctrl-btn primary" onclick="toggleStream(this)">⏸ PAUSE STREAM</button>
+        <button class="ctrl-btn" onclick="injectAnomaly()">⚡ INJECT ANOMALY</button>
+        <button class="ctrl-btn" onclick="resetEngine()">↺ RESET ENGINE</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">MAINTENANCE WINDOW</span></div>
+      <div class="panel-body" style="padding-top:16px;">
+        <div id="maintenanceInfo" style="font-family:var(--font-mono);font-size:12px;line-height:1.9;color:var(--text);"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-strip">
+    <span>SYSTEM: ENGINE HEALTH MONITORING v2.4</span>
+    <span>DATA: SIMULATED CMAPSS-STYLE TELEMETRY</span>
+    <span>PYTHON ML BACKEND: GRADIENT BOOSTING REGRESSOR | RMSE ≈ 20 CYCLES</span>
+    <span id="tickCount">TICK: 0</span>
+  </div>
+
+</div><!-- /page -->
+
+<script>
+// ─── CONFIG ─────────────────────────────────────────────────────────────────
+const SENSORS = [
+  { id:'S02', name:'Fan Speed',    unit:'RPM',  base:8000, drift: 0.08, dir: 1,  sigma:30,  threshold:3.0 },
+  { id:'S03', name:'HPC Outlet T',unit:'°C',   base:640,  drift: 0.12, dir: 1,  sigma:2.5, threshold:2.8 },
+  { id:'S04', name:'EGT',         unit:'°C',   base:1250, drift: 0.15, dir: 1,  sigma:4,   threshold:2.5 },
+  { id:'S07', name:'Total Fuel',  unit:'kg/s', base:0.42, drift: 0.10, dir: 1,  sigma:0.005,threshold:3.0},
+  { id:'S08', name:'Bypass Ratio',unit:'',     base:5.10, drift: 0.06, dir:-1,  sigma:0.03, threshold:3.0},
+  { id:'S09', name:'BPR Bleed',   unit:'lbm/s',base:14.2, drift: 0.14, dir:-1,  sigma:0.1, threshold:2.5 },
+  { id:'S11', name:'Corrected NF',unit:'rpm',  base:22850,drift: 0.09, dir:-1,  sigma:80,  threshold:3.0 },
+  { id:'S12', name:'P30',         unit:'psia', base:554,  drift: 0.11, dir: 1,  sigma:3,   threshold:2.8 },
+];
+const MAX_POINTS = 60;
+const ENGINES = [
+  { id:'ENG-01', baseDeg:0.24, rul:94,  health:87, cycles:1247 },
+  { id:'ENG-02', baseDeg:0.07, rul:118, health:96, cycles:348  },
+  { id:'ENG-03', baseDeg:0.51, rul:47,  health:62, cycles:2891 },
+  { id:'ENG-04', baseDeg:0.38, rul:71,  health:74, cycles:1809 },
+  { id:'ENG-05', baseDeg:0.65, rul:22,  health:41, cycles:3654 },
+];
+
+// ─── STATE ───────────────────────────────────────────────────────────────────
+let currentEngineIdx = 0;
+let streaming = true;
+let tick = 0;
+let alerts = [];
+let anomalyCount = 0;
+let injectedAnomaly = false;
+let sensorHistory = {};   // { sensorId: [values] }
+let zScoreHistory = {};   // { sensorId: running stats }
+let currentSensor = 'S04';
+
+SENSORS.forEach(s => {
+  sensorHistory[s.id] = [];
+  zScoreHistory[s.id] = { n:0, mean:0, M2:0 };
+});
+
+// ─── UTILS ───────────────────────────────────────────────────────────────────
+function randn() {
+  let u=0,v=0;
+  while(u===0) u=Math.random();
+  while(v===0) v=Math.random();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);
+}
+
+function updateWelford(state, x) {
+  state.n++;
+  const delta = x - state.mean;
+  state.mean += delta / state.n;
+  const delta2 = x - state.mean;
+  state.M2 += delta * delta2;
+  state.variance = state.n > 1 ? state.M2/(state.n-1) : 0;
+  state.std = Math.sqrt(state.variance);
+}
+
+function zScore(state, x) {
+  if(state.std < 1e-10) return 0;
+  return Math.abs((x - state.mean) / state.std);
+}
+
+function hsColor(score) {
+  if(score >= 80) return 'var(--green)';
+  if(score >= 60) return 'var(--yellow)';
+  return 'var(--red)';
+}
+
+function hsLabel(score) {
+  if(score >= 80) return '● GOOD';
+  if(score >= 60) return '▲ CAUTION';
+  return '■ CRITICAL';
+}
+
+function hsBg(score) {
+  if(score >= 80) return 'rgba(0,230,118,0.1)';
+  if(score >= 60) return 'rgba(255,214,0,0.1)';
+  return 'rgba(255,61,87,0.1)';
+}
+
+function hsBorder(score) {
+  if(score >= 80) return 'var(--green)';
+  if(score >= 60) return 'var(--yellow)';
+  return 'var(--red)';
+}
+
+// ─── CLOCK ───────────────────────────────────────────────────────────────────
+function updateClock() {
+  const now = new Date();
+  document.getElementById('live-clock').textContent =
+    now.toUTCString().replace('GMT','UTC');
+}
+setInterval(updateClock, 1000); updateClock();
+
+// ─── CHARTS ──────────────────────────────────────────────────────────────────
+const chartDefaults = {
+  animation: false,
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: { legend: { display: false } },
+  scales: {
+    x: { ticks: { color:'#4a6a88', maxTicksLimit:8, font:{size:9,family:'Share Tech Mono'} },
+         grid: { color:'rgba(26,47,69,0.4)' }, border: { color:'#1a2f45' } },
+    y: { ticks: { color:'#4a6a88', font:{size:9,family:'Share Tech Mono'} },
+         grid: { color:'rgba(26,47,69,0.4)' }, border: { color:'#1a2f45' } }
+  }
+};
+
+// Sensor time-series chart
+const sCtx = document.getElementById('sensorChart').getContext('2d');
+const sensorChart = new Chart(sCtx, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [{
+      data: [], borderColor: '#00c8ff', backgroundColor: 'rgba(0,200,255,0.06)',
+      borderWidth: 1.5, pointRadius: 0, fill: true, tension: 0.3
+    },{
+      data: [], borderColor: 'rgba(255,61,87,0.6)', borderDash:[4,4],
+      borderWidth: 1, pointRadius: 0, fill: false, tension: 0, label: 'UCL'
+    },{
+      data: [], borderColor: 'rgba(255,61,87,0.6)', borderDash:[4,4],
+      borderWidth: 1, pointRadius: 0, fill: false, tension: 0, label: 'LCL'
+    }]
+  },
+  options: { ...chartDefaults,
+    scales: {
+      ...chartDefaults.scales,
+      y: { ...chartDefaults.scales.y, title: { display:true, text:'Value', color:'#4a6a88', font:{size:9} } }
+    },
+    plugins: {
+      legend: { display:true, labels:{ color:'#4a6a88', font:{size:9,family:'Share Tech Mono'}, boxWidth:20 } }
+    }
+  }
+});
+
+// Anomaly Z-score chart
+const aCtx = document.getElementById('anomalyChart').getContext('2d');
+const anomalyChart = new Chart(aCtx, {
+  type: 'bar',
+  data: {
+    labels: [],
+    datasets: [{
+      data: [], backgroundColor: [], borderRadius: 2
+    }]
+  },
+  options: { ...chartDefaults,
+    scales: {
+      ...chartDefaults.scales,
+      y: { ...chartDefaults.scales.y,
+           title: { display:true, text:'Z-Score', color:'#4a6a88', font:{size:9} },
+           max: 5
+         }
+    }
+  }
+});
+
+// ─── GAUGE ───────────────────────────────────────────────────────────────────
+const gc = document.getElementById('gaugeCanvas');
+const gctx = gc.getContext('2d');
+function drawGauge(value) {
+  gctx.clearRect(0,0,180,100);
+  const cx=90, cy=90, r=75;
+  // Background arc
+  gctx.beginPath();
+  gctx.arc(cx,cy,r, Math.PI, 2*Math.PI);
+  gctx.lineWidth=14; gctx.strokeStyle='#1a2f45'; gctx.stroke();
+  // Value arc
+  const angle = Math.PI + (value/100)*Math.PI;
+  const color = value>=80?'#00e676': value>=60?'#ffd600':'#ff3d57';
+  gctx.beginPath();
+  gctx.arc(cx,cy,r, Math.PI, angle);
+  gctx.lineWidth=14; gctx.strokeStyle=color; gctx.stroke();
+  // Tick marks
+  for(let i=0;i<=10;i++) {
+    const ang = Math.PI + (i/10)*Math.PI;
+    const r1=r+4, r2=r+10;
+    gctx.beginPath();
+    gctx.moveTo(cx+r1*Math.cos(ang), cy+r1*Math.sin(ang));
+    gctx.lineTo(cx+r2*Math.cos(ang), cy+r2*Math.sin(ang));
+    gctx.lineWidth=1; gctx.strokeStyle='#1a2f45'; gctx.stroke();
+  }
+}
+
+// ─── SENSOR TABS ─────────────────────────────────────────────────────────────
+function buildSensorTabs() {
+  const el = document.getElementById('sensorTabs');
+  el.innerHTML = '';
+  SENSORS.forEach(s => {
+    const btn = document.createElement('button');
+    btn.className = 'stab' + (s.id===currentSensor?' active':'');
+    btn.textContent = s.id;
+    btn.onclick = () => {
+      currentSensor = s.id;
+      document.querySelectorAll('.stab').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      updateSensorChart();
+    };
+    el.appendChild(btn);
+  });
+}
+buildSensorTabs();
+
+// ─── ANOMALY SCORE BARS ───────────────────────────────────────────────────────
+function buildScoreBars() {
+  const el = document.getElementById('sensorScores');
+  el.innerHTML = '';
+  SENSORS.slice(0,6).forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'score-row';
+    row.id = 'score-'+s.id;
+    row.innerHTML = `
+      <span class="score-name">${s.id}</span>
+      <div class="score-bar-bg"><div class="score-bar-fill" id="bar-${s.id}" style="width:0%;background:var(--green)"></div></div>
+      <span class="score-val" id="val-${s.id}">0.00</span>
+    `;
+    el.appendChild(row);
+  });
+}
+buildScoreBars();
+
+// ─── SENSOR CHART UPDATE ──────────────────────────────────────────────────────
+function updateSensorChart() {
+  const s = SENSORS.find(x=>x.id===currentSensor);
+  if(!s) return;
+  const hist = sensorHistory[s.id];
+  const labels = hist.map((_,i)=>i+1);
+  const zs = zScoreHistory[s.id];
+  const ucl = zs.mean + s.threshold * zs.std;
+  const lcl = zs.mean - s.threshold * zs.std;
+
+  sensorChart.data.labels = labels;
+  sensorChart.data.datasets[0].data = [...hist];
+  sensorChart.data.datasets[1].data = hist.map(()=>ucl);
+  sensorChart.data.datasets[2].data = hist.map(()=>lcl);
+  sensorChart.data.datasets[0].label = `${s.name} (${s.unit})`;
+  sensorChart.update();
+}
+
+// ─── ANOMALY CHART UPDATE ─────────────────────────────────────────────────────
+function updateAnomalyChart(scores) {
+  anomalyChart.data.labels = SENSORS.map(s=>s.id);
+  anomalyChart.data.datasets[0].data = SENSORS.map(s=>+(scores[s.id]||0).toFixed(2));
+  anomalyChart.data.datasets[0].backgroundColor = SENSORS.map(s => {
+    const v = scores[s.id]||0;
+    const thr = s.threshold;
+    if(v > thr)     return 'rgba(255,61,87,0.7)';
+    if(v > thr*0.7) return 'rgba(255,214,0,0.6)';
+    return 'rgba(0,200,255,0.4)';
+  });
+  anomalyChart.update();
+
+  // Score bars
+  SENSORS.slice(0,6).forEach(s => {
+    const v = scores[s.id]||0;
+    const pct = Math.min(100, (v/5)*100);
+    const bar = document.getElementById('bar-'+s.id);
+    const val = document.getElementById('val-'+s.id);
+    if(!bar||!val) return;
+    const col = v>s.threshold?'var(--red)': v>s.threshold*0.7?'var(--yellow)':'var(--green)';
+    bar.style.width = pct+'%';
+    bar.style.background = col;
+    val.textContent = v.toFixed(2);
+    val.style.color = col;
+  });
+
+  const detected = SENSORS.filter(s=>(scores[s.id]||0)>s.threshold).length;
+  document.getElementById('anomalyCount').textContent = `${detected} DETECTED`;
+
+  const dot = document.getElementById('anomalyDot');
+  const ast = document.getElementById('anomalyStatus');
+  if(detected > 1) {
+    dot.style.background='var(--red)'; dot.style.boxShadow='0 0 6px var(--red)';
+    dot.style.animation='pulse 1s infinite'; ast.textContent='ANOMALY';
+  } else if(detected > 0) {
+    dot.style.background='var(--yellow)'; dot.style.boxShadow='0 0 6px var(--yellow)';
+    dot.style.animation=''; ast.textContent='WARNING';
+  } else {
+    dot.style.background='var(--green)'; dot.style.boxShadow='0 0 6px var(--green)';
+    dot.style.animation='pulse 2s infinite'; ast.textContent='NOMINAL';
+  }
+}
+
+// ─── ADD ALERT ────────────────────────────────────────────────────────────────
+function addAlert(type, sensor, msg) {
+  const feed = document.getElementById('alertFeed');
+  const ts = new Date().toISOString().substr(11,8);
+  const item = document.createElement('div');
+  item.className = 'alert-item';
+  item.innerHTML = `
+    <div class="alert-icon ${type}">${type==='crit'?'!!':type==='warn'?'!':'i'}</div>
+    <span class="alert-time">${ts}</span>
+    <span class="alert-msg"><span class="alert-sensor">[${sensor}]</span> ${msg}</span>
+  `;
+  if(feed.children[0]?.textContent.includes('Waiting')) feed.innerHTML='';
+  feed.insertBefore(item, feed.firstChild);
+  if(feed.children.length > 20) feed.removeChild(feed.lastChild);
+  alerts.unshift({type, sensor, msg});
+  document.getElementById('alertCount').textContent = `${Math.min(alerts.length,20)} ALERTS`;
+}
+
+// ─── UPDATE KPIs ─────────────────────────────────────────────────────────────
+function updateKPIs(engine, health, rul) {
+  document.getElementById('kpiHealth').textContent = health;
+  document.getElementById('kpiHealth').className = 'kpi-value ' + (health>=80?'green': health>=60?'yellow':'red');
+  document.getElementById('kpiRul').textContent = rul;
+  document.getElementById('kpiRul').className = 'kpi-value ' + (rul>=60?'green': rul>=30?'yellow':'red');
+  document.getElementById('kpiCycle').textContent = (engine.cycles+tick).toLocaleString();
+  const egtMargin = Math.max(5, 42 - (engine.baseDeg*30)).toFixed(0);
+  document.getElementById('kpiEgt').textContent = egtMargin;
+  document.getElementById('kpiEgt').className='kpi-value '+(egtMargin>=20?'green':egtMargin>=10?'yellow':'red');
+  document.getElementById('kpiAnomaly').textContent = anomalyCount;
+  document.getElementById('rulBig').textContent = rul;
+  document.getElementById('rulBig').style.color = rul>=60?'var(--green)': rul>=30?'var(--yellow)':'var(--red)';
+
+  // Gauge
+  drawGauge(health);
+  document.getElementById('gaugeReadout').textContent = health;
+  document.getElementById('gaugeReadout').style.color = hsColor(health);
+  const hs = document.getElementById('healthStatus');
+  hs.textContent = hsLabel(health);
+  hs.style.color  = hsBorder(health);
+  hs.style.background = hsBg(health);
+  hs.style.border = '1px solid '+hsBorder(health);
+
+  // Maintenance info
+  const daysLeft = Math.round(rul*3);
+  const nextDate = new Date(Date.now() + daysLeft*24*3600*1000);
+  document.getElementById('maintenanceInfo').innerHTML = `
+    RUL: <span style="color:${rul>=60?'var(--green)':'var(--red)'}">${rul} cycles</span><br>
+    Est. days: <span style="color:var(--accent)">${daysLeft}</span><br>
+    Sched. MRO: <span style="color:var(--text)">${nextDate.toDateString()}</span><br>
+    Priority: <span style="color:${rul<30?'var(--red)':rul<60?'var(--yellow)':'var(--green)'}">${rul<30?'URGENT':rul<60?'PLANNED':'ROUTINE'}</span>
+  `;
+}
+
+// ─── MAIN TICK ────────────────────────────────────────────────────────────────
+function gameTick() {
+  if(!streaming) return;
+  tick++;
+  document.getElementById('tickCount').textContent = 'TICK: '+tick;
+
+  const engine = ENGINES[currentEngineIdx];
+  const deg = engine.baseDeg + tick*0.0008;
+  const scores = {};
+
+  SENSORS.forEach(s => {
+    let val = s.base + s.dir * deg * s.base * s.drift
+              + randn() * s.sigma;
+
+    if(injectedAnomaly && s.id==='S04') {
+      val += s.sigma * 8;  // large spike
+    }
+
+    const hist = sensorHistory[s.id];
+    hist.push(val);
+    if(hist.length > MAX_POINTS) hist.shift();
+
+    updateWelford(zScoreHistory[s.id], val);
+    const z = zScore(zScoreHistory[s.id], val);
+    scores[s.id] = z;
+
+    if(z > s.threshold && tick > 10) {
+      anomalyCount++;
+      const severity = z > s.threshold*1.4 ? 'crit':'warn';
+      addAlert(severity, s.id, `Z-score ${z.toFixed(2)} exceeds threshold ${s.threshold} — possible degradation`);
+      const btn = document.querySelector(`.stab[onclick*="${s.id}"]`);
+      if(btn) btn.classList.add('anomaly-tab');
+    }
+  });
+
+  injectedAnomaly = false;
+
+  const health = Math.max(5, Math.round(engine.health - deg*18 + randn()*2));
+  const rul    = Math.max(1, Math.round(engine.rul - tick*0.15 - deg*5 + randn()*1.5));
+
+  updateKPIs(engine, health, rul);
+  updateAnomalyChart(scores);
+  updateSensorChart();
+}
+
+// ─── CONTROLS ────────────────────────────────────────────────────────────────
+function toggleStream(btn) {
+  streaming = !streaming;
+  btn.textContent = streaming ? '⏸ PAUSE STREAM' : '▶ RESUME STREAM';
+  btn.className = streaming ? 'ctrl-btn primary' : 'ctrl-btn';
+  document.getElementById('liveTag').textContent = streaming ? '● STREAMING' : '◼ PAUSED';
+}
+
+function injectAnomaly() {
+  injectedAnomaly = true;
+  addAlert('crit','S04','MANUAL ANOMALY INJECTED — EGT spike simulated');
+}
+
+function resetEngine() {
+  tick = 0; anomalyCount = 0; alerts = []; injectedAnomaly = false;
+  SENSORS.forEach(s => {
+    sensorHistory[s.id] = [];
+    zScoreHistory[s.id] = { n:0, mean:0, M2:0 };
+  });
+  document.getElementById('alertFeed').innerHTML =
+    '<div style="color:var(--muted);font-size:11px;font-family:var(--font-mono);text-align:center;padding:20px 0;">Waiting for data…</div>';
+  document.querySelectorAll('.stab').forEach(b=>b.classList.remove('anomaly-tab'));
+  addAlert('info','SYS','Engine state reset — telemetry restarted');
+}
+
+function selectEngine(idx, btn) {
+  currentEngineIdx = idx;
+  document.querySelectorAll('.eng-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  resetEngine();
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+drawGauge(87);
+addAlert('info','SYS','Engine Health Monitoring System initialized');
+addAlert('info','ML', 'RUL model loaded — Gradient Boosting (RMSE≈20 cycles)');
+setInterval(gameTick, 800);
+</script>
+</body>
+</html>
